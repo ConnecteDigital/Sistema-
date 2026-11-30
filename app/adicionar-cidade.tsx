@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { adicionarCidade, buscarCidades, type CidadeEncontrada } from "./actions";
+import { adicionarCidade, adicionarCidadePelaBusca, buscarCidades, pontosDaRegiao, type CidadeEncontrada } from "./actions";
 
 type Local = { id: number; region_id: number; nome_exibicao: string; camada: string };
 
@@ -15,6 +15,10 @@ export function AdicionarCidade({ uf, regioes, regiaoPadrao, onAdicionada }: {
   const [achadas, setAchadas] = useState<CidadeEncontrada[] | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [ocupado, iniciar] = useTransition();
+  // Cidade fora do catálogo: pesquisar "serviço + cidade" a partir de uma cidade próxima
+  const [naoAchou, setNaoAchou] = useState<string | null>(null);
+  const [pontos, setPontos] = useState<{ id: number; nome: string }[]>([]);
+  const [base, setBase] = useState<number | null>(null);
 
   if (!aberto) {
     return (
@@ -28,6 +32,20 @@ export function AdicionarCidade({ uf, regioes, regiaoPadrao, onAdicionada }: {
     const r = await buscarCidades(texto, uf);
     setAchadas(r.cidades);
     if (r.erro) setMsg({ ok: false, t: r.erro });
+    if (!r.cidades.length && regiao) {
+      const ps = await pontosDaRegiao(regiao);
+      setPontos(ps); setBase(ps[0]?.id ?? null); setNaoAchou(texto.trim());
+    } else setNaoAchou(null);
+  });
+  const adicionarPelaBusca = () => iniciar(async () => {
+    if (!regiao || !base || !naoAchou) return;
+    const r = await adicionarCidadePelaBusca(naoAchou, regiao, base);
+    if ("erro" in r && r.erro) { setMsg({ ok: false, t: r.erro }); return; }
+    if ("local" in r && r.local) {
+      onAdicionada(r.local as Local);
+      setMsg({ ok: true, t: `${naoAchou} entrou nesta pesquisa (pela busca) e ficou salva na região.` });
+      setNaoAchou(null); setTexto("");
+    }
   });
   const adicionar = (c: CidadeEncontrada) => iniciar(async () => {
     if (!regiao) { setMsg({ ok: false, t: "Escolha a região." }); return; }
@@ -66,6 +84,24 @@ export function AdicionarCidade({ uf, regioes, regiaoPadrao, onAdicionada }: {
         </div>
       )}
       {msg && <p className={`text-xs ${msg.ok ? "text-green-700" : "text-red-600"}`}>{msg.t}</p>}
+      {naoAchou && pontos.length > 0 && (
+        <div className="space-y-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900">
+          <p>
+            <strong>Alternativa:</strong> pesquisar com o nome da cidade na busca (ex.: <em>“desentupidora {naoAchou}”</em>), a partir de uma cidade próxima
+            que existe no catálogo. Mostra quem anuncia para quem procura o serviço em {naoAchou}. Quem anuncia só para quem está fisicamente lá pode não aparecer.
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <label className="flex items-center gap-1">Pesquisar a partir de
+              <select value={base ?? ""} onChange={(e) => setBase(Number(e.target.value))} className="campo py-1 text-xs">
+                {pontos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={adicionarPelaBusca} disabled={ocupado || !base} className="botao py-1 text-xs">
+              Adicionar {naoAchou} pela busca
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -94,3 +94,40 @@ export async function adicionarCidade(canonical: string, nome: string, tipo: str
   if (error) return { erro: error.message };
   return { local: data };
 }
+
+/** Pontos da região (para escolher de onde pesquisar uma cidade que não está no catálogo). */
+export async function pontosDaRegiao(regionId: number): Promise<{ id: number; nome: string }[]> {
+  const { db } = await import("@/lib/supabase");
+  const { data } = await db().from("locations").select("id, nome_exibicao, serpapi_canonical")
+    .eq("region_id", regionId).eq("ativo", true).order("id");
+  return (data ?? []).filter((l) => !String(l.serpapi_canonical).includes("#")).map((l) => ({ id: l.id, nome: l.nome_exibicao }));
+}
+
+/**
+ * Cidade que não existe no catálogo de locais (ex.: Umbaúba/SE): pesquisa "desentupidora Umbaúba"
+ * a partir de uma cidade próxima que existe. Pega quem anuncia para quem procura o serviço naquela cidade.
+ */
+export async function adicionarCidadePelaBusca(nome: string, regionId: number, baseId: number) {
+  const { db } = await import("@/lib/supabase");
+  const cidade = nome.trim().replace(/\s+/g, " ").replace(/[#,]/g, "").slice(0, 60);
+  if (cidade.length < 3) return { erro: "Digite o nome da cidade." };
+  const [{ data: reg }, { data: base }] = await Promise.all([
+    db().from("regions").select("id, ddd").eq("id", regionId).maybeSingle(),
+    db().from("locations").select("id, serpapi_canonical, nome_exibicao").eq("id", baseId).maybeSingle(),
+  ]);
+  if (!reg) return { erro: "Escolha a região onde a cidade vai ficar." };
+  if (!base || String(base.serpapi_canonical).includes("#")) return { erro: "Escolha de qual cidade próxima pesquisar." };
+  const canonical = `${base.serpapi_canonical}#${cidade}`;
+  const { data: existente } = await db().from("locations").select("id, region_id, nome_exibicao, camada")
+    .eq("region_id", regionId).eq("serpapi_canonical", canonical).maybeSingle();
+  if (existente) {
+    await db().from("locations").update({ ativo: true }).eq("id", existente.id);
+    return { local: existente };
+  }
+  const { data, error } = await db().from("locations").insert({
+    region_id: regionId, nome_exibicao: `${cidade} (pela busca, de ${base.nome_exibicao})`, serpapi_canonical: canonical,
+    tipo: "City", camada: "ampla", ddd_esperado: reg.ddd, ativo: true, validado_em: new Date().toISOString(),
+  }).select("id, region_id, nome_exibicao, camada").single();
+  if (error) return { erro: error.message };
+  return { local: data };
+}

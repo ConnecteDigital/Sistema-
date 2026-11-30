@@ -167,7 +167,10 @@ export async function processarLote(runId: number): Promise<Progresso> {
             break;
           }
           k.restantes--; k.usada = true;
-          const r = await buscarAnuncios(k.apiKey, s.termo, canonical.get(s.location_id)!);
+          // "Estancia,State of Sergipe,Brazil#Umbaúba": cidade fora do catálogo vai no texto da busca,
+          // pesquisando a partir de uma cidade próxima do catálogo
+          const [local, cidadeNaBusca] = canonical.get(s.location_id)!.split("#");
+          const r = await buscarAnuncios(k.apiKey, cidadeNaBusca ? `${s.termo} ${cidadeNaBusca}` : s.termo, local);
           if (r.tipo === "sem_creditos") {
             k.restantes = 0;
             await db().from("serp_keys").update({ creditos_restantes: 0, erro: r.msg }).eq("id", k.id);
