@@ -237,6 +237,24 @@ regioes.push(
     ["Araguaína", "Gurupi"], ["Porto Nacional", "Paraíso do Tocantins"]),
 );
 
+// Rio de Janeiro capital por zonas (bairros). Canônico no formato "Bairro,State of Rio de Janeiro,Brazil":
+// o botão "Validar locais" corrige para o nome exato da SerpApi ou desativa o que não existir.
+const RJ = ",State of Rio de Janeiro,Brazil";
+const bairroRJ = (nome, camada, serp = semAcento(nome)) => [nome, serp + RJ, "Neighborhood", camada, 0];
+regioes.push(
+  { nome: "021 Rio Zona Sul", uf: "RJ", ddd: "21", descricao: "Rio de Janeiro capital: bairros da Zona Sul", pontos: [
+    ...["Copacabana", "Botafogo", "Ipanema", "Flamengo"].map((b) => bairroRJ(b, "minima")),
+    ...["Leblon", "Laranjeiras", "Gávea", "Lagoa", "Jardim Botânico", "Catete", "Humaitá"].map((b) => bairroRJ(b, "media")),
+    ...["Cosme Velho", "Glória", "Leme", "Rocinha", "São Conrado", "Urca", "Vidigal"].map((b) => bairroRJ(b, "ampla")),
+  ]},
+  { nome: "021 Rio Zona Oeste (Barra e Jacarepaguá)", uf: "RJ", ddd: "21", descricao: "Rio de Janeiro capital: Barra, Recreio e Jacarepaguá", pontos: [
+    ...["Barra da Tijuca", "Recreio dos Bandeirantes", "Jacarepaguá", "Taquara"].map((b) => bairroRJ(b, "minima")),
+    bairroRJ("Freguesia (Jacarepaguá)", "media", "Freguesia (Jacarepagua)"),
+    ...["Pechincha", "Tanque", "Anil", "Curicica", "Vila Valqueire", "Praça Seca", "Barra Olímpica"].map((b) => bairroRJ(b, "media")),
+    ...["Camorim", "Cidade de Deus", "Gardênia Azul", "Grumari", "Itanhangá", "Joá", "Vargem Grande", "Vargem Pequena"].map((b) => bairroRJ(b, "ampla")),
+  ]},
+);
+
 const nichos = [
   ["Desentupidora", ["{termo}", "{termo} 24 horas", "{termo} perto de mim", "{termo} mais próxima", "desentupimento", "desentupir esgoto", "desentupidora de vaso"]],
   ["Encanador", ["{termo}", "{termo} 24 horas", "{termo} perto de mim", "{termo} mais próximo", "{termo} emergência", "serviços hidráulicos", "caça vazamento"]],
@@ -308,14 +326,15 @@ sql += `\ninsert into equipe (nome) values ('Gabriel') on conflict (nome) do not
 writeFileSync(new URL("../supabase/migrations/0002_seed.sql", import.meta.url), sql);
 
 // Migrações só com regiões novas (não reinsere cidades apagadas à mão) + ordem atualizada
-function regioesNovas(arquivo, ddds, titulo) {
+function regioesNovas(arquivo, filtro, titulo) {
+const entra = (r) => (typeof filtro === "function" ? filtro(r) : filtro.includes(r.ddd));
 let sql12 = `-- Robô de Prospecção — ${titulo}
 -- Supabase → SQL Editor → New query → colar TUDO → Run. Pode rodar de novo sem problema.
 -- Não apaga nada. Depois, em Configurações, clique em "Validar locais" (grátis).
 
 `;
 regioes.forEach((r, i) => {
-  if (!ddds.includes(r.ddd)) {
+  if (!entra(r)) {
     sql12 += `update regions set ordem = ${i} where nome = ${q(r.nome)};\n`;
     return;
   }
@@ -331,9 +350,10 @@ where r.nome = ${q(r.nome)}
 on conflict (region_id, serpapi_canonical) do nothing;\n\n`;
 });
 sql12 += `select r.nome, count(l.id) as cidades from regions r left join locations l on l.region_id = r.id
- where r.ddd in (${ddds.map(q).join(",")}) group by r.nome order by r.nome;\n`;
+ where r.nome in (${regioes.filter(entra).map((r) => q(r.nome)).join(",")}) group by r.nome order by r.nome;\n`;
 writeFileSync(new URL(`../supabase/migrations/${arquivo}`, import.meta.url), sql12);
 }
 regioesNovas("0012_regioes_sp_interior.sql", ["14", "15", "17"], "novas regiões do interior de SP: DDD 014, 015 e 017.");
 regioesNovas("0013_regiao_018.sql", ["18"], "nova região do oeste de SP: DDD 018.");
+regioesNovas("0017_rio_zonas.sql", (r) => r.nome.startsWith("021 Rio Zona"), "Rio de Janeiro: Zona Sul e Zona Oeste (Barra e Jacarepaguá) por bairros.");
 console.log("ok:", regioes.reduce((a, r) => a + r.pontos.length, 0), "pontos");

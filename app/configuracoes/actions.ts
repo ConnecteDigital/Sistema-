@@ -91,7 +91,7 @@ export async function removerPessoa(form: FormData): Promise<void> {
 export async function validarLocais(_: Resultado): Promise<Resultado> {
   const LOTE = 60;
   const { data, error, count } = await db().from("locations")
-    .select("id, nome_exibicao, serpapi_canonical", { count: "exact" })
+    .select("id, nome_exibicao, serpapi_canonical, tipo", { count: "exact" })
     .is("validado_em", null).eq("ativo", true).order("id").limit(LOTE);
   if (error) return { ok: false, msg: error.message };
   if (!data?.length) return { ok: true, msg: "Todos os pontos já estão validados." };
@@ -114,7 +114,12 @@ export async function validarLocais(_: Resultado): Promise<Resultado> {
         }
         const equivalentes = achados.filter((a) =>
           a.canonical_name.startsWith(cidade + ",") && a.canonical_name.endsWith(estado));
-        const escolhido = equivalentes.find((a) => a.target_type === "City") ?? equivalentes[0];
+        // Prefere o mesmo tipo do ponto (bairro continua bairro) e, para bairro do Rio, o da capital
+        // (há "Lagoa", "Glória"… em outras cidades do estado).
+        const mesmoTipo = equivalentes.filter((a) => a.target_type === l.tipo);
+        const candidatos = mesmoTipo.length ? mesmoTipo : equivalentes;
+        const escolhido = (l.tipo !== "City" && candidatos.find((a) => a.canonical_name.includes(",Rio de Janeiro,State of Rio de Janeiro,")))
+          ?? candidatos.find((a) => a.target_type === "City") ?? candidatos[0];
         if (escolhido) {
           const { error: e } = await db().from("locations")
             .update({ serpapi_canonical: escolhido.canonical_name, validado_em: agora }).eq("id", l.id);

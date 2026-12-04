@@ -88,5 +88,7 @@ update regions set ordem = 35 where nome = '069 Porto Velho e região';
 update regions set ordem = 36 where nome = '095 Boa Vista e região';
 update regions set ordem = 37 where nome = '079 Aracaju e região';
 update regions set ordem = 38 where nome = '063 Palmas e região';
+update regions set ordem = 39 where nome = '021 Rio Zona Sul';
+update regions set ordem = 40 where nome = '021 Rio Zona Oeste (Barra e Jacarepaguá)';
 select r.nome, count(l.id) as cidades from regions r left join locations l on l.region_id = r.id
- where r.ddd in ('14','15','17') group by r.nome order by r.nome;
+ where r.nome in ('014 Bauru e Marília','015 Sorocaba e região','017 São José do Rio Preto e região') group by r.nome order by r.nome;
