@@ -91,13 +91,29 @@ export async function removerPessoa(form: FormData): Promise<void> {
 export async function validarLocais(_: Resultado): Promise<Resultado> {
   const LOTE = 60;
   const { data, error, count } = await db().from("locations")
-    .select("id, nome_exibicao, serpapi_canonical, tipo", { count: "exact" })
+    .select("id, nome_exibicao, serpapi_canonical, tipo, region_id", { count: "exact" })
     .is("validado_em", null).eq("ativo", true).order("id").limit(LOTE);
   if (error) return { ok: false, msg: error.message };
   if (!data?.length) return { ok: true, msg: "Todos os pontos já estão validados." };
 
   const problemas: string[] = [];
+  const pelaBusca: string[] = [];
   let validos = 0, corrigidos = 0;
+  // Cidade-base (validada) do mesmo DDD, para bairros fora do catálogo: pesquisa "serviço + bairro" a partir dela
+  const basePorRegiao = new Map<number, string | null>();
+  async function cidadeBase(regionId: number): Promise<string | null> {
+    if (basePorRegiao.has(regionId)) return basePorRegiao.get(regionId)!;
+    const { data: reg } = await db().from("regions").select("ddd").eq("id", regionId).maybeSingle();
+    const { data: regs } = reg ? await db().from("regions").select("id").eq("ddd", reg.ddd) : { data: [] };
+    const ids = (regs ?? []).map((r) => r.id as number);
+    const { data: cidades } = ids.length ? await db().from("locations").select("serpapi_canonical, camada, region_id")
+      .in("region_id", ids).eq("tipo", "City").eq("ativo", true).not("validado_em", "is", null) : { data: [] };
+    const ok = (cidades ?? []).filter((c) => !String(c.serpapi_canonical).includes("#"));
+    const ordem = (c: { camada: string; region_id: number }) => (c.camada === "minima" ? 0 : 1) + (c.region_id === regionId ? 0 : 0.5);
+    const base = ok.sort((a, b) => ordem(a) - ordem(b))[0]?.serpapi_canonical ?? null;
+    basePorRegiao.set(regionId, base);
+    return base;
+  }
   const fila = [...data];
   async function trabalhador() {
     for (let l = fila.shift(); l; l = fila.shift()) {
@@ -126,6 +142,17 @@ export async function validarLocais(_: Resultado): Promise<Resultado> {
           if (e) problemas.push(`${l.nome_exibicao} (erro ao corrigir: ${e.message})`);
           else corrigidos++;
         } else {
+          // Bairro fora do catálogo: pesquisa "serviço + bairro" a partir da cidade (ex.: "desentupidora Leblon" no Rio)
+          const base = l.tipo !== "City" ? await cidadeBase(l.region_id) : null;
+          if (base) {
+            const bairro = l.nome_exibicao.replace(/[()#,]/g, " ").replace(/\s+/g, " ").trim();
+            const { error: e } = await db().from("locations").update({
+              serpapi_canonical: `${base}#${bairro}`, validado_em: agora, nome_exibicao: `${l.nome_exibicao} (pela busca)`,
+            }).eq("id", l.id);
+            if (e) problemas.push(`${l.nome_exibicao} (erro: ${e.message})`);
+            else pelaBusca.push(l.nome_exibicao);
+            continue;
+          }
           // Não existe no catálogo: desativa para não gastar crédito com local errado
           await db().from("locations").update({ ativo: false }).eq("id", l.id);
           problemas.push(`${l.nome_exibicao} (não existe na SerpApi — desativado)`);
@@ -140,7 +167,8 @@ export async function validarLocais(_: Resultado): Promise<Resultado> {
   const faltam = Math.max(0, (count ?? 0) - data.length);
   return {
     ok: problemas.length === 0,
-    msg: `${validos} validados` + (corrigidos ? `, ${corrigidos} corrigidos automaticamente` : "") + "." +
+    msg: `${validos} validados` + (corrigidos ? `, ${corrigidos} corrigidos automaticamente` : "") +
+      (pelaBusca.length ? `, ${pelaBusca.length} bairro(s) fora do catálogo do Google ficaram "pela busca" (pesquisa "serviço + bairro" a partir da cidade): ${pelaBusca.join(", ")}` : "") + "." +
       (problemas.length ? ` Com problema: ${problemas.join("; ")}.` : "") +
       (faltam ? ` Faltam ${faltam}: clique de novo.` : ""),
   };
