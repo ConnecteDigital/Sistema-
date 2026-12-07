@@ -14,14 +14,19 @@ const GRAPH = `https://graph.facebook.com/${VERSAO}`;
 export type ConfigWa = { token: string; phoneId: string; wabaId: string; origem: "conexao" | "variaveis" };
 
 export async function configWhatsapp(): Promise<ConfigWa | null> {
+  // 1º: o número conectado pelo botão "Conectar número do celular" (coexistência). Tem prioridade:
+  //     quem conecta o número principal quer disparar por ele.
+  const { data } = await db().from("wa_conexao").select("waba_id, phone_number_id, token_criptografado")
+    .eq("ativo", true).order("id", { ascending: false }).limit(1).maybeSingle();
+  if (data) {
+    return { token: descriptografar(data.token_criptografado), phoneId: data.phone_number_id, wabaId: data.waba_id, origem: "conexao" };
+  }
+  // 2º (reserva): o chip configurado nas variáveis da Vercel
   const env = (k: string) => process.env[k]?.trim();
   if (env("WHATSAPP_TOKEN") && env("WHATSAPP_PHONE_NUMBER_ID") && env("WHATSAPP_WABA_ID")) {
     return { token: env("WHATSAPP_TOKEN")!, phoneId: env("WHATSAPP_PHONE_NUMBER_ID")!, wabaId: env("WHATSAPP_WABA_ID")!, origem: "variaveis" };
   }
-  const { data } = await db().from("wa_conexao").select("waba_id, phone_number_id, token_criptografado")
-    .eq("ativo", true).order("id", { ascending: false }).limit(1).maybeSingle();
-  if (!data) return null;
-  return { token: descriptografar(data.token_criptografado), phoneId: data.phone_number_id, wabaId: data.waba_id, origem: "conexao" };
+  return null;
 }
 
 /** O que falta para o disparo funcionar (vazio = tudo certo). */
@@ -97,7 +102,7 @@ async function postMensagem(corpo: Record<string, unknown>): Promise<{ messages?
   } catch (e) {
     const m = (e as { meta?: ErroMeta }).meta;
     if (m?.code !== 10 || !/paid message account/i.test(m.message ?? "")) throw e;
-    const conta = process.env.WHATSAPP_MESSAGING_ACCOUNT_ID?.trim() || c.wabaId;
+    const conta = (c.origem === "variaveis" ? process.env.WHATSAPP_MESSAGING_ACCOUNT_ID?.trim() : "") || c.wabaId;
     console.warn(`[whatsapp] conta de mensagens recusada; repetindo com messaging_account_id=${conta}`);
     return await enviar({ messaging_account_id: conta });
   }

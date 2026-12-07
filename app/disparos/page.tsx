@@ -55,7 +55,7 @@ export default async function Disparos() {
           <p className="font-medium">WhatsApp conectado</p>
           <p className="text-suave">
             {origem === "variaveis"
-              ? `${saude?.nome ?? ""} ${saude?.numero ?? ""} · número só da API (configurado na Vercel). O botão ao lado é para conectar o número do celular com coexistência, depois da análise do app.`
+              ? `${saude?.nome ?? ""} ${saude?.numero ?? ""} · chip só da API (configurado na Vercel). Conecte o número principal pelo botão ao lado: ele passa a ser o usado nos disparos e o chip fica de reserva.`
               : conexao ? `${conexao.nome ?? ""} ${conexao.numero ?? ""} · desde ${formatarData(conexao.conectado_em)} · mesmo número no app do celular (coexistência)` : "Nenhum número conectado ainda."}
           </p>
         </div>
