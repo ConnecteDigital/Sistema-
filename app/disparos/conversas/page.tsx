@@ -2,6 +2,8 @@ import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { formatarData } from "@/lib/utils";
 import { Responder } from "./responder";
+import { EnviarModelo } from "./enviar-modelo";
+import { listarModelos } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Conversas" };
@@ -24,6 +26,10 @@ export default async function Conversas({ searchParams }: { searchParams: Promis
     db().from("wa_contatos").select("ultima_entrada, optout_em, lead_id").eq("telefone", atual).maybeSingle(),
   ]) : [{ data: [] }, { data: null }];
   const janelaAberta = !!contato?.ultima_entrada && Date.now() - new Date(contato.ultima_entrada).getTime() < 24 * 3600_000;
+  const aprovados = atual && !janelaAberta && !contato?.optout_em
+    ? (await listarModelos().catch(() => [])).filter((x) => x.status === "APPROVED")
+      .map((x) => ({ nome: x.nome, idioma: x.idioma, corpo: x.corpo, parametros: x.parametros }))
+    : [];
 
   return (
     <main className="mx-auto max-w-6xl space-y-3 p-4">
@@ -60,7 +66,9 @@ export default async function Conversas({ searchParams }: { searchParams: Promis
             <div className="border-t border-borda p-3">
               {janelaAberta && !contato?.optout_em
                 ? <Responder telefone={atual!} />
-                : <p className="text-xs text-suave">Fora da janela de 24h (ou pediu para sair): a Meta só permite mandar modelo aprovado.</p>}
+                : contato?.optout_em
+                  ? <p className="text-xs text-suave">Este contato pediu para sair: não envie mais mensagens.</p>
+                  : <EnviarModelo telefone={atual!} modelos={aprovados} />}
             </div>
           </div>
         </div>

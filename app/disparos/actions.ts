@@ -103,3 +103,18 @@ export async function ligarWebhooksAcao() {
   try { await ligarWebhooksDaConta(); revalidatePath("/disparos"); return { ok: true, msg: "Conta ligada ao app. Mande uma mensagem para o chip e veja em Conversas." }; }
   catch (e) { return { ok: false, msg: e instanceof Error ? e.message : String(e) }; }
 }
+
+/** Conversa fora da janela de 24h: manda um modelo aprovado (é o único envio que a Meta permite). */
+export async function enviarModeloConversa(telefone: string, modelo: string, idioma: string, parametros: string[], textoFinal: string) {
+  const { enviarModelo } = await import("@/lib/whatsapp");
+  const { data: c } = await db().from("wa_contatos").select("optout_em").eq("telefone", telefone).maybeSingle();
+  if (c?.optout_em) return { ok: false, msg: "Este contato pediu para sair: não envie mais mensagens." };
+  try {
+    const wamid = await enviarModelo(telefone, modelo, idioma, parametros);
+    await db().from("wa_mensagens").insert({ telefone, direcao: "saida", tipo: "template", texto: textoFinal, wamid, status: "enviado" });
+    revalidatePath("/disparos/conversas");
+    return { ok: true, msg: "Modelo enviado. Quando a pessoa responder, a conversa abre de novo por 24h." };
+  } catch (e) {
+    return { ok: false, msg: e instanceof Error ? e.message : String(e) };
+  }
+}
